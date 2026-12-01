@@ -1,0 +1,37 @@
+import pytest
+
+from kernel import OrbitController
+
+
+def test_controller_accepts_valid_steps_and_advances_epoch() -> None:
+    controller = OrbitController(initial_deviation=0.0, egress_target="local-loopback")
+    first = controller.step(delta_deviation=0.10)
+    second = controller.step(delta_deviation=-0.05, next_egress_target="isolated-sandbox")
+
+    assert first.accepted is True
+    assert first.state.epoch == 1
+    assert first.state.deviation == pytest.approx(0.10)
+
+    assert second.accepted is True
+    assert second.state.epoch == 2
+    assert second.state.deviation == pytest.approx(0.05)
+    assert second.state.egress_target == "isolated-sandbox"
+
+
+def test_controller_rejects_step_without_mutating_current_state() -> None:
+    controller = OrbitController(initial_deviation=0.10, egress_target="local-loopback")
+    rejected = controller.step(delta_deviation=0.30)
+
+    assert rejected.accepted is False
+    assert "out of bounds" in rejected.reason
+    assert controller.current_state.epoch == 0
+    assert controller.current_state.deviation == pytest.approx(0.10)
+
+
+def test_controller_rejects_unauthorized_egress_transition() -> None:
+    controller = OrbitController(initial_deviation=0.0, egress_target="local-loopback")
+    rejected = controller.step(delta_deviation=0.01, next_egress_target="external-public-net")
+
+    assert rejected.accepted is False
+    assert "unauthorized egress" in rejected.reason
+    assert controller.current_state.egress_target == "local-loopback"
